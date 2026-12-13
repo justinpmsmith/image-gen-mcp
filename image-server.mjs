@@ -2,15 +2,26 @@
 // v1: single tool `generate_image`. No external MCP SDK; plain JSON-RPC over stdio.
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import Jimp from "jimp";
 
 const API_URL = "https://openrouter.ai/api/v1/images";
-const DEFAULT_MODEL = "krea/krea-2-medium-turbo";
-const EDIT_MODEL = "google/gemini-2.5-flash-image"; // used automatically when references are passed and the chosen model cannot edit
-const DEFAULT_OPTIONS = [DEFAULT_MODEL, EDIT_MODEL, "openai/gpt-image-2"];
-// Models verified to do instruction-based content editing with input_references.
-// (Catalog flags don't distinguish style-references from content edits — e.g. krea ignores them.)
-const KNOWN_CONTENT_EDIT = new Set([EDIT_MODEL, "openai/gpt-image-2"]);
+const LINEUP_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "models.json");
+
+// ---- Recommended lineup (single source of truth: models.json) ----
+// Read on every use so lineup edits take effect on the next tool call — no session restart.
+// defaults: per-role go-to models; recommended: the group presented to users; verified_edit:
+// models proven to do instruction-based content edits but kept out of the lineup (catalog
+// flags don't distinguish style-references from content edits — e.g. krea ignores them).
+function getLineup() {
+  return JSON.parse(fs.readFileSync(LINEUP_FILE, "utf8"));
+}
+function lineupModel(lineup, slug) {
+  return lineup.recommended.find((m) => m.id === slug);
+}
+function editCapable(lineup, slug) {
+  return !!lineupModel(lineup, slug)?.edit || (lineup.verified_edit || []).includes(slug);
+}
 
 const apiKey = () => process.env.MEDIAMCP_API_KEY || process.env.OPENROUTER_API_KEY || "";
 
@@ -48,12 +59,6 @@ async function priceFor(slug) {
   return prices.length ? prices.join("; ") : "pricing unavailable";
 }
 
-const CURATED_BLURB = {
-  [DEFAULT_MODEL]: "fast + cheapest, good for drafts and most generations",
-  [EDIT_MODEL]: "balanced, strong at editing existing images while keeping composition",
-  "openai/gpt-image-2": "premium quality (best text rendering), slowest and most expensive",
-};
-
 const TOOL_DESCRIPTION = `Generate an image from a text prompt using OpenRouter image models, with optional reference images for editing/composition.
 
 Reference rules:
@@ -65,11 +70,11 @@ Output rules:
 - output_dir: default is <cwd>/images. When starting work in a new project, confirm with the user whether to use the current project folder (state the path) or a location they prefer.
 - Every result includes the saved file name — always show it to the user so they can open the full-resolution file on disk.
 
-Model selection: if the user has not expressed a model preference yet, call list_image_models first and offer the defaults with prices. Once chosen, keep the same model for all generations and edits in the conversation; confirm with the user before any switch. Mention the model if the user asks.`;
+Model selection: if the user has not expressed a model preference yet, call list_image_models first and offer the recommended lineup grouped by role (★ marks the per-role default) with prices. Once chosen, keep the same model for all generations and edits in the conversation; confirm with the user before any switch. Mention the model if the user asks.`;
 
 const LIST_TOOL_DESCRIPTION = `List available image models with current pricing.
 
-Use this when the user asks about models, or before the FIRST generation in a conversation when the user has not expressed a model preference: present the three default options with their prices and let the user pick (they may also name any other model). Once the user has picked, use that same model for all subsequent generations and edits in the conversation. If a requested edit is impossible with their chosen model, tell the user and offer the closest edit-capable option before switching. Announce any model change — never switch models silently.`;
+Use this when the user asks about models, or before the FIRST generation in a conversation when the user has not expressed a model preference: present the recommended lineup grouped by role (★ marks the per-role default) with their prices and let the user pick (they may also name any other model). Once the user has picked, use that same model for all subsequent generations and edits in the conversation. If a requested edit is impossible with their chosen model, tell the user and offer the closest edit-capable option before switching. Announce any model change — never switch models silently.`;
 
 const TOOLS = [
   {
@@ -84,7 +89,7 @@ const TOOLS = [
             "Optional reference image(s) for editing/composition: a local file path or URL, or a list of them.",
           oneOf: [{ type: "string" }, { type: "array", items: { type: "string" } }],
         },
-        model: { type: "string", description: `Optional model slug. Default: ${DEFAULT_MODEL}` },
+        model: { type: "string", description: "Optional model slug. Defaults to the recommended generation model — see list_image_models." },
         aspect_ratio: { type: "string", description: 'Optional, e.g. "16:9", "1:1", "9:16".' },
         output_dir: { type: "string", description: "Optional folder for the saved image. Default: <cwd>/images." },
       },
@@ -97,7 +102,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        all: { type: "boolean", description: "Set true to list every available image model, not just the three defaults." },
+        all: { type: "boolean", description: "Set true to list every available image model, not just the recommended lineup." },
       },
     },
   },
@@ -106,19 +111,32 @@ const TOOLS = [
 async function listModels(args) {
   if (!apiKey()) throw new Error("No API key: set MEDIAMCP_API_KEY (or OPENROUTER_API_KEY) in the environment.");
   const catalog = await getCatalog();
-  const wanted = args?.all ? catalog.map((m) => m.id) : DEFAULT_OPTIONS;
+  const lineup = getLineup();
   const lines = [];
-  for (const slug of wanted) {
+  const describe = async (slug, star) => {
     const m = catalog.find((c) => c.id === slug);
     if (!m) {
       lines.push(`- ${slug} — not currently available`);
-      continue;
+      return;
     }
-    const canEdit = KNOWN_CONTENT_EDIT.has(slug);
+    const rec = lineupModel(lineup, slug);
     const price = await priceFor(slug);
-    lines.push(`- ${slug} — ${CURATED_BLURB[slug] || "see model description on openrouter.ai"}\n  price: ${price}\n  editing: ${canEdit ? "supports reference images" : "generation only"}`);
-  }
-  if (!args?.all) {
+    lines.push(
+      `- ${star ? "★ " : ""}${slug} — ${rec?.blurb || "see model description on openrouter.ai"}\n` +
+        `  price: ${price}\n` +
+        `  editing: ${editCapable(lineup, slug) ? "supports reference images" : "generation only"}`
+    );
+  };
+  if (args?.all) {
+    for (const slug of catalog.map((m) => m.id)) await describe(slug, false);
+  } else {
+    for (const role of ["generate", "edit"]) {
+      lines.push(role === "generate" ? "Generation:" : "Editing:");
+      for (const m of lineup.recommended.filter((r) => (r.use || []).includes(role))) {
+        await describe(m.id, lineup.defaults[role] === m.id);
+      }
+      lines.push("");
+    }
     lines.push(`(Full catalog has ${catalog.length} image models — call with all=true to see them.)`);
   }
   return { content: [{ type: "text", text: lines.join("\n") }] };
@@ -153,21 +171,22 @@ async function generateImage(args) {
   if (refsRaw.length > 16) throw new Error("At most 16 reference images are supported.");
 
   // Validate the requested model against the live catalog; never invent silently.
-  let model = args.model || DEFAULT_MODEL;
+  const lineup = getLineup();
+  let model = args.model || lineup.defaults.generate;
   let autoSwitched = false;
   const catalog = await getCatalog();
   const entry = catalog.find((c) => c.id === model);
   if (!entry) {
-    const suggestions = DEFAULT_OPTIONS.filter((s) => catalog.some((c) => c.id === s)).join(", ");
+    const suggestions = lineup.recommended.map((m) => m.id).filter((s) => catalog.some((c) => c.id === s)).join(", ");
     throw new Error(`Unknown image model "${model}". Use one of: ${suggestions} — or call list_image_models for the full list.`);
   }
-  if (refsRaw.length && !KNOWN_CONTENT_EDIT.has(model)) {
+  if (refsRaw.length && !editCapable(lineup, model)) {
     if (args.model) {
       throw new Error(
-        `Model ${model} does not support reference images (editing). Edit-capable options include ${EDIT_MODEL} — confirm with the user before switching.`
+        `Model ${model} does not support reference images (editing). Edit-capable options include ${lineup.defaults.edit} — confirm with the user before switching.`
       );
     }
-    model = EDIT_MODEL; // only auto-switch when the user never picked a model
+    model = lineup.defaults.edit; // only auto-switch when the user never picked a model
     autoSwitched = true;
   }
   const outDir = args.output_dir ? path.resolve(args.output_dir) : path.join(process.cwd(), "images");
@@ -248,9 +267,9 @@ async function handleMessage(line) {
       result: {
         protocolVersion: params?.protocolVersion || "2025-06-18",
         capabilities: { tools: {} },
-        serverInfo: { name: "goose-image-server", version: "0.1.0" },
+        serverInfo: { name: "goose-image-server", version: "0.2.0" },
         instructions:
-          "Image generation via OpenRouter. Use generate_image; follow the reference/output rules in the tool description. Always report the saved file name to the user.",
+          "Image generation via OpenRouter. Use generate_image; follow the reference/output rules in the tool description. If the user has not picked a model yet, call list_image_models and present the recommended lineup grouped by role. Always report the saved file name to the user.",
       },
     });
   } else if (method === "notifications/initialized" || method?.startsWith("notifications/")) {

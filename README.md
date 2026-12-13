@@ -9,7 +9,7 @@ One small tool, minimal prompt overhead: `generate_image` with optional referenc
 - Single MCP tool: `generate_image(prompt, input_image?, model?, aspect_ratio?, output_dir?)`
   - No `input_image` → text-to-image
   - One or more `input_image` (paths or URLs) → reference-guided generation / editing
-- Second tool: `list_image_models` — the three curated defaults with **live pricing** from OpenRouter (`all=true` for the full catalog)
+- Second tool: `list_image_models` — the recommended lineup (maintained in `models.json`) grouped by role with **live pricing** from OpenRouter (`all=true` for the full catalog)
 - Model slugs are validated against the live catalog; unknown models fail with the valid options listed
 - Edit capability is curated (the catalog's reference flag doesn't distinguish style-guidance from content editing) — only verified content editors are treated as edit-capable
 - Reference images are always optional; the agent decides when editing is appropriate and confirms with the user before switching models
@@ -42,15 +42,15 @@ Follow the walkthrough skill in [`skills/goose-setup/SKILL.md`](skills/goose-set
 | [`skills/image-generation`](skills/image-generation/SKILL.md) | Teaches the agent the workflow: model-selection ceremony (present defaults with prices, wait for the user), when to reference vs. regenerate, filename reporting, cost etiquette | `%USERPROFILE%\.agents\skills\image-generation\` (global) or `<project>\.agents\skills\` |
 | [`skills/goose-setup`](skills/goose-setup/SKILL.md) | Lets an agent walk a user through installing this repo as an extension + installing the usage skill | `%USERPROFILE%\\.agents\skills\goose-setup\` (only on machines where you want setup help) |
 
-## Default models
+## Recommended lineup
 
-| Model | ~Cost | Notes |
-|---|---|---|
-| `krea/krea-2-medium-turbo` | $0.015/image | fast + cheapest, generation only |
-| `google/gemini-2.5-flash-image` | ~$0.03–0.04/image | edit-capable, keeps composition |
-| `openai/gpt-image-2` | ~$0.03–0.13/image | premium quality, best text rendering |
+The lineup and per-role defaults live in [`models.json`](models.json) — the single source of truth, read live by the server on every call (edits take effect without a session restart):
 
-The agent presents these (with live prices via `list_image_models`) at first use and the user pins one for the conversation. Users can name any of OpenRouter's ~23 image models.
+- **Generation — default: `openai/gpt-image-2`** — sharpest instruction-following; variable cost; picks its own canvas size unless `aspect_ratio` is set
+- **Generation — budget: `krea/krea-2-medium-turbo`** — flat $0.015/image, consistent style
+- **Editing — default: `google/gemini-2.5-flash-image`** — changes only what you ask, preserves the rest; also a solid generator
+
+`list_image_models` presents this lineup grouped by role with live prices; users can still name any of OpenRouter's ~24 image models.
 
 ## Development
 

@@ -55,7 +55,8 @@ if (listOnly) {
   process.exit(0);
 }
 
-const args = { prompt: promptIdx > -1 ? process.argv[promptIdx + 1] : "a tiny rubber goose in a pilot helmet, flat vector style", output_dir: process.cwd() + "\\test-output" };
+const outIdx = process.argv.indexOf("--out");
+const args = { prompt: promptIdx > -1 ? process.argv[promptIdx + 1] : "a tiny rubber goose in a pilot helmet, flat vector style", output_dir: outIdx > -1 ? process.argv[outIdx + 1] : process.cwd() + "\\test-output" };
 if (refIdx > -1) args.input_image = process.argv[refIdx + 1].split(",").map((s) => s.trim());
 if (badModel) args.model = "i-made-this-up/gpt-9";
 if (modelIdx > -1) args.model = process.argv[modelIdx + 1];

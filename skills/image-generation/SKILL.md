@@ -12,10 +12,7 @@ You have the `generate_image` tool (OpenRouter-backed). Follow these rules exact
 If the user has not yet chosen a model in this conversation:
 
 1. Call `list_image_models` (do not pass `all=true` unless the user asks for every option).
-2. Present the three default options to the user with their current prices, and state clearly that these are the recommended defaults and that other image models are available on request (call with `all=true`) or by naming any model, for example:
-   - **krea/krea-2-medium-turbo** — fast + cheapest (~$0.015/image)
-   - **google/gemini-2.5-flash-image** — balanced, best for editing existing images (~$0.03–0.04/image)
-   - **openai/gpt-image-2** — premium quality, slowest (~$0.03–0.13/image depending on quality/size)
+2. Present the recommended lineup exactly as the tool returns it: grouped by role (Generation / Editing) with current prices, where ★ marks the per-role default (the go-to for that role). State that other image models are available on request (call with `all=true`) or by naming any model. Never hardcode the lineup or prices in your answer — the lineup is maintained in `models.json` in the server repo and can change at any time.
 3. **Ask the user to choose.** Do not pick a model on their behalf. If they want another model, use `all=true` and present relevant candidates.
 4. Once the user answers, that model is pinned for the whole conversation. Use it for every subsequent call — generations AND edits — without asking again.
 5. Only deviate when the pinned model cannot do the requested work (see §3), and only after telling the user and getting their OK.
@@ -42,7 +39,7 @@ Omit `input_image` when the user starts something new or rejects previous attemp
 - "no this tree sucks, give me a better one" → fresh generation, no reference
 - "a brown dog instead" → fresh generation
 
-If the pinned model cannot edit (e.g. krea/krea-2-medium-turbo is generation-only), do not switch silently. Tell the user: the edit needs an edit-capable model (suggest google/gemini-2.5-flash-image with its price) and ask whether to switch for this edit or regenerate fresh with the pinned model.
+If the pinned model cannot edit, do not switch silently. Tell the user: the edit needs an edit-capable model (suggest the editing default — ★ in the Editing group from `list_image_models` — with its price) and ask whether to switch for this edit or regenerate fresh with the pinned model.
 
 Multiple references are allowed when the user combines elements ("use the tree from attempt 3 but the sky from attempt 1") — pass them as a list, in a sensible order.
 

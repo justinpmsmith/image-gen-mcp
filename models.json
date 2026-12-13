@@ -1,0 +1,29 @@
+{
+  "defaults": {
+    "generate": "openai/gpt-image-2",
+    "edit": "google/gemini-2.5-flash-image"
+  },
+  "recommended": [
+    {
+      "id": "openai/gpt-image-2",
+      "use": ["generate"],
+      "edit": true,
+      "blurb": "sharpest instruction-following; variable cost ($0.006-$0.07 observed); picks its own canvas size unless aspect_ratio is given"
+    },
+    {
+      "id": "krea/krea-2-medium-turbo",
+      "use": ["generate"],
+      "edit": false,
+      "blurb": "flat $0.015/image, consistent style, fast"
+    },
+    {
+      "id": "google/gemini-2.5-flash-image",
+      "use": ["edit", "generate"],
+      "edit": true,
+      "blurb": "editing specialist - changes only what you ask, preserves everything else; also a solid generator"
+    }
+  ],
+  "verified_edit": [
+    "microsoft/mai-image-2.7-flash"
+  ]
+}
