@@ -1,0 +1,19 @@
+{
+  "name": "image-gen-mcp",
+  "version": "0.1.0",
+  "description": "Minimal MCP stdio server for image generation and editing via the OpenRouter Image API",
+  "type": "module",
+  "main": "image-server.mjs",
+  "scripts": {
+    "start": "node image-server.mjs",
+    "test": "node test-server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "jimp": "^0.22.12"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}
